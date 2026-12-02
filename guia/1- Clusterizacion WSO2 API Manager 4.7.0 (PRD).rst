@@ -149,6 +149,18 @@ Verificar:
    chronyc tracking
    # Verificar que el offset sea bajo (< 10 ms idealmente)
 
+
+1.4 configurar DNS locales
+---------------------------
+
+.. code-block:: bash
+
+   cat << 'EOF' >> /etc/hosts
+   10.134.2.57 lrkqaappdckposapi01
+   10.134.2.58 lrkqaappdckposapi02
+   EOF
+
+
 ================================================================================
 2. Descarga e Instalación de JDK 21
 ================================================================================
