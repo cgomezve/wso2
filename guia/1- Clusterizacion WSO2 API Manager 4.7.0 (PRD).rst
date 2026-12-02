@@ -264,34 +264,44 @@ Descargar ``mariadb-java-client-3.x.x.jar`` y colocarlo en **ambos nodos**:
 **Punto clave de un clúster activo-activo: ambos nodos deben usar exactamente
 el mismo keystore y truststore** [citation:3][citation:9].
 
+Exportar a PKCS12 e importar a wso2carbon.jks:Formato PKCS12 y JKS.Genera wso2carbon.p12 e impórtalo en wso2carbon.jks (si ya respaldaste wso2carbon.jks.bak antes, no hace falta repetirlo):
+
+
 5.1 Generación en el Nodo 1
 ----------------------------
 
 .. code-block:: bash
 
-   cd /opt/wso2am-4.7.0/repository/resources/security/
+cd /opt/wso2am-4.7.0/repository/resources/security/
 
-   # Respaldar los originales
-   cp wso2carbon.jks wso2carbon.jks.bak
-   cp client-truststore.jks client-truststore.jks.bak
-
-   # Convertir el certificado de dominio a formato PKCS12
    openssl pkcs12 -export \
-     -in /ruta/api.tu-dominio.com.crt \
-     -inkey /ruta/api.tu-dominio.com.key \
+     -in /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
+     -inkey /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.key \
      -name wso2carbon \
-     -out wso2carbon.p12 \
+     -out /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
      -passout pass:wso2carbon
-
-   # Importar a JKS
+   
    keytool -importkeystore \
-     -srckeystore wso2carbon.p12 -srcstoretype PKCS12 -srcstorepass wso2carbon \
-     -destkeystore wso2carbon.jks -deststoretype JKS -deststorepass wso2carbon
+     -srckeystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
+     -srcstoretype PKCS12 -srcstorepass wso2carbon \
+     -destkeystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
+     -deststoretype JKS -deststorepass wso2carbon
 
-   # Importar el certificado al truststore
+.. code-block:: bash
+   
+   cd /opt/wso2am-4.7.0/repository/resources/security/
+   
    keytool -import -trustcacerts -alias wso2carbon-prd \
-     -file /ruta/api.tu-dominio.com.crt \
-     -keystore client-truststore.jks -storepass wso2carbon -noprompt
+     -file /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
+     -keystore /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks \
+     -storepass wso2carbon -noprompt
+   
+   chown wso2:wso2 \
+     /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
+     /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.key \
+     /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
+     /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
+     /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
 
    chown wso2:wso2 wso2carbon.jks wso2carbon.p12 client-truststore.jks
 
