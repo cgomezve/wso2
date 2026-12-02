@@ -606,6 +606,19 @@ tambien en [super_admin] el password = "TU_PASSWORD_ADMIN_PRD" debe ser **identi
    La configuración de ``[apim.throttling]`` con ``url_group`` sí es necesaria
    para que el Gateway consulte al Traffic Manager local de cada nodo [citation:14][citation:22].
 
+2.Mejoramos el deployment.toml:
+
+.. code-block:: toml
+
+   sed -i '/^url = "jdbc:mariadb:/s/&/&amp;/g' /opt/wso2am-4.7.0/repository/conf/deployment.toml
+
+3.Verificamos
+
+.. code-block:: toml
+
+   grep -n '^url = "jdbc:mariadb:' /opt/wso2am-4.7.0/repository/conf/deployment.toml
+
+
 ================================================================================
 8. Configuración del Servicio systemd (ÚLTIMO PASO ANTES DE ARRANCAR)
 ================================================================================
