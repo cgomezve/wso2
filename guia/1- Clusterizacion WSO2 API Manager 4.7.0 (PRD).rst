@@ -450,8 +450,10 @@ Verification:
 ``/opt/wso2am-4.7.0/repository/conf/deployment.toml``.
 
 Ajustar ``node_ip`` según el nodo (``10.133.4.187`` en Nodo 1,
-``10.133.4.188`` en Nodo 2) y asegurar que la clave en ``[encryption]`` sea
-**idéntica en ambos servidores** [citation:9].
+``10.133.4.188`` en Nodo 2)
+
+asegurar que la clave en ``[encryption]`` sea **idéntica en ambos servidores** [citation:9].
+tambien en [super_admin] el password = "TU_PASSWORD_ADMIN_PRD" debe ser **identica en ambos servidores**
 
 
 2.Escribir deployment.toml completo para el Nodo 1:En lrkqaappdckposapi01.Reemplaza CLAVE_HEX_64_CARACTERES_AQUI (y api.tu-dominio.com / contraseña de admin si aplica) y guarda el archivo completo:
