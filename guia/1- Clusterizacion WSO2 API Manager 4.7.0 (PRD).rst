@@ -360,12 +360,46 @@ de artefactos en despliegues activo-activo All-in-One** [citation:3][citation:9]
 .. code-block:: bash
 
    sudo dnf install -y nfs-utils
-   sudo setsebool -P virt_use_nfs 1   # Si SELinux está habilitado
+
+**Realizar en el nodos 1 que vamos a utilizar como server NFS:**
+
+.. code-block:: bash
+
+   sudo dnf install -y nfs-utils
+   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server /opt/wso2am-4.7.0/repository/deployment/server.bak
+   sudo mkdir -p /srv/nfs/wso2_deployment_server
+   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server.bak/* /srv/nfs/wso2_deployment_server/
+   sudo chown -R wso2:wso2 /srv/nfs/wso2_deployment_server
+   sudo ls -la /srv/nfs/wso2_deployment_server
+
+
+**Configurar /etc/exports y arrancar el servicio NFS**
+
+.. code-block:: bash
+
+   cat << 'EOF' | sudo tee -a /etc/exports
+   /srv/nfs/wso2_deployment_server 10.134.2.57(rw,sync,no_subtree_check,no_root_squash) 10.134.2.58(rw,sync,no_subtree_check,no_root_squash)
+   EOF
+
+   sudo exportfs -ra
+   sudo systemctl enable --now nfs-server
+
+
+Verification: exportfs -v lista /srv/nfs/wso2_deployment_server exportado a 10.134.2.57 y 10.134.2.58, y systemctl is-active nfs-server devuelve active.
+
+.. code-block:: bash
 
    # Agregar a /etc/fstab (reemplazar <IP_NFS> y <RUTA_EXPORT>)
-   echo "<IP_NFS>:<RUTA_EXPORT> \
-   /opt/wso2am-4.7.0/repository/deployment/server \
-   nfs4 defaults,_netdev,noatime 0 0" | sudo tee -a /etc/fstab
+   grep -q "10.134.2.57:/srv/nfs/wso2_deployment_server" /etc/fstab || \
+   echo "10.134.2.57:/srv/nfs/wso2_deployment_server /opt/wso2am-4.7.0/repository/deployment/server nfs4 defaults,_netdev,noatime 0 0" | sudo tee -a /etc/fstab
+
+Verification: 
+
+.. code-block:: bash
+
+   grep "/opt/wso2am-4.7.0/repository/deployment/server" /etc/fstab muestra la línea con 10.134.2.57:/srv/nfs/wso2_deployment_server y nfs4.
+
+.. code-block:: bash
 
    sudo systemctl daemon-reload
    sudo mount -a
