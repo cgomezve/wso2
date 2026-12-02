@@ -448,61 +448,69 @@ Ajustar ``node_ip`` según el nodo (``10.133.4.187`` en Nodo 1,
 .. code-block:: toml
 
    [server]
-   hostname = "api.tu-dominio.com"      # Dominio VIP de F5
-   node_ip = "10.133.4.187"             # Nodo 2 cambiar a 10.133.4.188
-
+   hostname = "api.tu-dominio.com"
+   node_ip = "10.133.4.187"
+   base_path = "${carbon.protocol}://${carbon.host}:${carbon.management.port}"
+   server_role = "default"
+   
    [transport.https.properties]
-   proxyPort = 443                       # Evita que la URL generada incluya :9443
-
+   proxyPort = 443
+   
    [super_admin]
    username = "admin"
    password = "TU_PASSWORD_ADMIN_PRD"
    create_admin_account = true
-
-   # Clave de cifrado: ambos nodos deben ser idénticos, 64 caracteres hex
+   
    [encryption]
-   key = "GENERAR_UNA_CLAVE_HEX_DE_64_CARACTERES_Y_USARLA_EN_AMBOS_NODOS"
-
-   # Base de datos APIM — Ajustar URL según política SSL del DBA
+   key = "CLAVE_HEX_64_CARACTERES_AQUI"
+   
+   [user_store]
+   type = "database_unique_id"
+   
    [database.apim_db]
    type = "mariadb"
-   url = "jdbc:mariadb://10.132.0.56:3306/WSO2AM_DB?useSSL=false&allowPublicKeyRetrieval=true"
+   url = "jdbc:mariadb://10.134.0.82:3334/wso2am_db_posapi?useSSL=false&allowPublicKeyRetrieval=true"
    username = "wso2_prd_user"
-   password = "TU_PASSWORD_SEGURO_BD"
-
+   password = "**credicard2026**"
+   driver = "org.mariadb.jdbc.Driver"
+   
    [database.apim_db.pool_options]
    maxActive = 80
    maxWait = 60000
    testOnBorrow = true
    validationQuery = "SELECT 1"
-
-   # Base de datos compartida
+   
    [database.shared_db]
    type = "mariadb"
-   url = "jdbc:mariadb://10.132.0.56:3306/WSO2SHARED_DB?useSSL=false&allowPublicKeyRetrieval=true"
+   url = "jdbc:mariadb://10.134.0.82:3335/wso2shared_db_posapi?useSSL=false&allowPublicKeyRetrieval=true"
    username = "wso2_prd_user"
-   password = "TU_PASSWORD_SEGURO_BD"
-
+   password = "**credicard2026**"
+   driver = "org.mariadb.jdbc.Driver"
+   
    [database.shared_db.pool_options]
    maxActive = 80
    maxWait = 60000
    testOnBorrow = true
    validationQuery = "SELECT 1"
-
-   # Keystore y Truststore
+   
+   [database.local]
+   url = "jdbc:h2:./repository/database/WSO2CARBON_DB;DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1"
+   
    [keystore.tls]
    file_name = "wso2carbon.jks"
    type = "JKS"
    password = "wso2carbon"
    alias = "wso2carbon"
    key_password = "wso2carbon"
-
+   
    [truststore]
    file_name = "client-truststore.jks"
    type = "JKS"
    password = "wso2carbon"
-
-   # --- Entorno Gateway (Publisher → Gateways del clúster) ---
+   
+   [apim]
+   gateway_type = "Regular,APK,AWS,Azure,Kong,Envoy,APIPlatform"
+   
    [[apim.gateway.environment]]
    name = "Production and Sandbox"
    type = "hybrid"
@@ -516,18 +524,65 @@ Ajustar ``node_ip`` según el nodo (``10.133.4.187`` en Nodo 1,
    wss_endpoint = "wss://api.tu-dominio.com:8099"
    http_endpoint = "http://api.tu-dominio.com:80"
    https_endpoint = "https://api.tu-dominio.com:443"
-
-   # --- Throttling Distribuido (Traffic Manager en ambos nodos) ---
+   
+   [apim.sync_runtime_artifacts.gateway]
+   gateway_labels = ["Default"]
+   
+   [[oauth.extensions.token_types]]
+   name = "JWT"
+   issuer = "org.wso2.is.key.manager.tokenpersistence.issuer.ExtendedJWTTokenIssuer"
+   
+   [apim.analytics]
+   enable = false
+   type = "moesif"
+   
+   [apim.ai]
+   enable = true
+   key = ""
+   
+   [apim.key_manager]
+   enable_lightweight_apikey_generation = true
+   
+   [apim.cors]
+   allow_origins = "*"
+   allow_methods = ["GET","PUT","POST","DELETE","PATCH","OPTIONS"]
+   allow_headers = ["authorization","Access-Control-Allow-Origin","Content-Type","SOAPAction","apikey","Internal-Key"]
+   allow_credentials = false
+   
    [apim.throttling]
    enable_unlimited_tier = true
    enable_header_based_throttling = false
    enable_jwt_claim_based_throttling = false
    enable_query_param_based_throttling = false
-
+   
    [[apim.throttling.url_group]]
    traffic_manager_urls = ["tcp://10.133.4.187:9611", "tcp://10.133.4.188:9611"]
    traffic_manager_auth_urls = ["ssl://10.133.4.187:9711", "ssl://10.133.4.188:9711"]
    type = "loadbalance"
+   
+   [[event_handler]]
+   name = "userPostSelfRegistration"
+   subscriptions = ["POST_ADD_USER"]
+   
+   [service_provider]
+   sp_name_regex = "^[\\sa-zA-Z0-9._-]*$"
+   
+   [[event_listener]]
+   id = "token_revocation"
+   type = "org.wso2.carbon.identity.core.handler.AbstractIdentityHandler"
+   name = "org.wso2.is.notification.ApimOauthEventInterceptor"
+   order = 1
+   
+   [event_listener.properties]
+   notification_endpoint = "https://localhost:${mgt.transport.https.port}/internal/data/v1/notify"
+   username = "${admin.username}"
+   password = "${admin.password}"
+   'header.X-WSO2-KEY-MANAGER' = "default"
+   
+   [oauth.grant_type.token_exchange]
+   enable = true
+   allow_refresh_tokens = true
+   iat_validity_period = "1h"
 
 .. note::
 
