@@ -197,7 +197,7 @@ Descargar ``wso2am-4.7.0.zip`` desde la página oficial de productos de WSO2.
    # Descomprimir
    sudo mkdir -p /opt/wso2
    sudo unzip wso2am-4.7.0.zip -d /opt/wso2/
-   sudo chown -R wso2:wso2 /opt/wso2/wso2am-4.7.0
+   sudo chown -R wso2:wso2 /opt/wso2am-4.7.0
 
 .. note::
 
@@ -239,11 +239,11 @@ Ajustar la codificación según lo confirmado con el equipo de DBA (ver sección
 
    # Base de datos compartida
    mysql -h 10.132.0.56 -u wso2_prd_user -p WSO2SHARED_DB \
-     < /opt/wso2/wso2am-4.7.0/dbscripts/mysql.sql
+     < /opt/wso2am-4.7.0/dbscripts/mysql.sql
 
    # Base de datos APIM
    mysql -h 10.132.0.56 -u wso2_prd_user -p WSO2AM_DB \
-     < /opt/wso2/wso2am-4.7.0/dbscripts/apimgt/mysql.sql
+     < /opt/wso2am-4.7.0/dbscripts/apimgt/mysql.sql
 
 4.3 Colocación del Driver JDBC
 -------------------------------
@@ -253,9 +253,9 @@ Descargar ``mariadb-java-client-3.x.x.jar`` y colocarlo en **ambos nodos**:
 .. code-block:: bash
 
    cp mariadb-java-client-3.x.x.jar \
-     /opt/wso2/wso2am-4.7.0/repository/components/lib/
+     /opt/wso2am-4.7.0/repository/components/lib/
    chown wso2:wso2 \
-     /opt/wso2/wso2am-4.7.0/repository/components/lib/mariadb-java-client-3.x.x.jar
+     /opt/wso2am-4.7.0/repository/components/lib/mariadb-java-client-3.x.x.jar
 
 ================================================================================
 5. Configuración de Keystore y Truststore
@@ -269,7 +269,7 @@ el mismo keystore y truststore** [citation:3][citation:9].
 
 .. code-block:: bash
 
-   cd /opt/wso2/wso2am-4.7.0/repository/resources/security/
+   cd /opt/wso2am-4.7.0/repository/resources/security/
 
    # Respaldar los originales
    cp wso2carbon.jks wso2carbon.jks.bak
@@ -301,12 +301,12 @@ el mismo keystore y truststore** [citation:3][citation:9].
 .. code-block:: bash
 
    # Ejecutar en el Nodo 1
-   rsync -avz /opt/wso2/wso2am-4.7.0/repository/resources/security/ \
-     root@10.133.4.188:/opt/wso2/wso2am-4.7.0/repository/resources/security/
+   rsync -avz /opt/wso2am-4.7.0/repository/resources/security/ \
+     root@10.133.4.188:/opt/wso2am-4.7.0/repository/resources/security/
 
    # En el Nodo 2 corregir propietario
    ssh root@10.133.4.188 \
-     "chown -R wso2:wso2 /opt/wso2/wso2am-4.7.0/repository/resources/security/"
+     "chown -R wso2:wso2 /opt/wso2am-4.7.0/repository/resources/security/"
 
 ================================================================================
 6. Montaje del Sistema de Archivos Compartido NFS
@@ -324,7 +324,7 @@ de artefactos en despliegues activo-activo All-in-One** [citation:3][citation:9]
 
    # Agregar a /etc/fstab (reemplazar <IP_NFS> y <RUTA_EXPORT>)
    echo "<IP_NFS>:<RUTA_EXPORT> \
-   /opt/wso2/wso2am-4.7.0/repository/deployment/server \
+   /opt/wso2am-4.7.0/repository/deployment/server \
    nfs4 defaults,_netdev,noatime 0 0" | sudo tee -a /etc/fstab
 
    sudo systemctl daemon-reload
@@ -334,16 +334,16 @@ de artefactos en despliegues activo-activo All-in-One** [citation:3][citation:9]
 
 .. code-block:: bash
 
-   sudo cp -rp /opt/wso2/wso2am-4.7.0/repository/deployment/server/* \
+   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server/* \
      /punto/de/montaje/nfs/
-   sudo chown -R wso2:wso2 /opt/wso2/wso2am-4.7.0/repository/deployment/server
+   sudo chown -R wso2:wso2 /opt/wso2am-4.7.0/repository/deployment/server
 
 ================================================================================
 7. Configuración Completa de deployment.toml
 ================================================================================
 
 **Editar en ambos nodos** el archivo
-``/opt/wso2/wso2am-4.7.0/repository/conf/deployment.toml``.
+``/opt/wso2am-4.7.0/repository/conf/deployment.toml``.
 
 Ajustar ``node_ip`` según el nodo (``10.133.4.187`` en Nodo 1,
 ``10.133.4.188`` en Nodo 2) y asegurar que la clave en ``[encryption]`` sea
@@ -469,9 +469,9 @@ Ajustar ``node_ip`` según el nodo (``10.133.4.187`` en Nodo 1,
    Group=wso2
    Environment="JAVA_HOME=/usr/lib/jvm/temurin-21-jdk"
    Environment="JVM_MEM_OPTS=-Xms4g -Xmx4g"
-   ExecStart=/opt/wso2/wso2am-4.7.0/bin/api-manager.sh start
-   ExecStop=/opt/wso2/wso2am-4.7.0/bin/api-manager.sh stop
-   PIDFile=/opt/wso2/wso2am-4.7.0/wso2carbon.pid
+   ExecStart=/opt/wso2am-4.7.0/bin/api-manager.sh start
+   ExecStop=/opt/wso2am-4.7.0/bin/api-manager.sh stop
+   PIDFile=/opt/wso2am-4.7.0/wso2carbon.pid
    LimitNOFILE=65535
    Restart=on-failure
    RestartSec=15
@@ -566,7 +566,7 @@ lugar de ``10.133.4.188`` para las reglas entre nodos).
 .. code-block:: bash
 
    sudo systemctl start wso2apim
-   sudo tail -f /opt/wso2/wso2am-4.7.0/repository/logs/wso2carbon.log
+   sudo tail -f /opt/wso2am-4.7.0/repository/logs/wso2carbon.log
 
 Esperar a ver el mensaje ``WSO2 Carbon started in X sec`` y confirmar que no
 hay errores de conexión a la base de datos ni excepciones de enlace de puertos.
@@ -576,7 +576,7 @@ hay errores de conexión a la base de datos ni excepciones de enlace de puertos.
 .. code-block:: bash
 
    sudo systemctl start wso2apim
-   sudo tail -f /opt/wso2/wso2am-4.7.0/repository/logs/wso2carbon.log
+   sudo tail -f /opt/wso2am-4.7.0/repository/logs/wso2carbon.log
 
 10.2 Matriz de Pruebas de Aceptación
 -------------------------------------
@@ -647,7 +647,7 @@ ejecutar en este orden:**
 
    .. code-block:: bash
 
-      sudo umount /opt/wso2/wso2am-4.7.0/repository/deployment/server
+      sudo umount /opt/wso2am-4.7.0/repository/deployment/server
       # Eliminar la línea correspondiente de /etc/fstab
 
 5. **Coordinar con el equipo de F5** la deshabilitación o reversión del pool
