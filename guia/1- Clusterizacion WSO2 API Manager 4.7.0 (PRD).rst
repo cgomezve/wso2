@@ -431,6 +431,13 @@ Verification:
 7. Configuración Completa de deployment.toml
 ================================================================================
 
+**En ambos nodos** realizar respaldo
+
+.. code-block:: bash
+
+   cp /opt/wso2am-4.7.0/repository/conf/deployment.toml \
+      /opt/wso2am-4.7.0/repository/conf/deployment.toml.bak
+
 **Editar en ambos nodos** el archivo
 ``/opt/wso2am-4.7.0/repository/conf/deployment.toml``.
 
