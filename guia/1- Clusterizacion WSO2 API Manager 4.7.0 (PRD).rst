@@ -305,6 +305,7 @@ Exportar a PKCS12 e importar a wso2carbon.jks:Formato PKCS12 y JKS.Genera wso2ca
 
       chown wso2:wso2 wso2carbon.jks wso2carbon.p12 client-truststore.jks
 
+
 5.2 Replicación hacia el Nodo 2
 --------------------------------
 
@@ -317,6 +318,23 @@ Exportar a PKCS12 e importar a wso2carbon.jks:Formato PKCS12 y JKS.Genera wso2ca
    # En el Nodo 2 corregir propietario
    ssh root@10.133.4.188 \
      "chown -R wso2:wso2 /opt/wso2am-4.7.0/repository/resources/security/"
+
+
+5.3 Verificar en ambos nodos
+--------------------------------
+
+.. code-block:: bash
+
+   ls -la /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
+   sha256sum /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
+
+.. code-block:: bash
+
+   keytool -list -v \
+     -keystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
+     -storepass wso2carbon \
+     -alias wso2carbon
+
 
 ================================================================================
 6. Montaje del Sistema de Archivos Compartido NFS
