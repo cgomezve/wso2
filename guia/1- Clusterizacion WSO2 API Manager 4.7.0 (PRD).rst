@@ -307,34 +307,44 @@ el mismo keystore y truststore.**
 .. code-block:: bash
 
    cd /opt/wso2am-4.7.0/repository/resources/security/
-
-   cp -p wso2carbon.jks wso2carbon.jks.bak
-   cp -p client-truststore.jks client-truststore.jks.bak
-
+   
+   openssl req -x509 -newkey rsa:2048 -nodes \
+     -keyout wso2-posapi.key \
+     -out wso2-posapi.crt \
+     -days 365 \
+     -subj "/C=VE/ST=Caracas/L=Caracas/O=Credicard/CN=posapi.credicard.com.ve" \
+     -addext "subjectAltName=DNS:posapi.credicard.com.ve,DNS:lrkqaappdckposapi01,DNS:lrkqaappdckposapi02,IP:10.134.2.57,IP:10.134.2.58"
+   
+   cd /opt/wso2am-4.7.0/repository/resources/security/
+   
+   rm -f wso2carbon.p12 wso2carbon.jks
+   
    openssl pkcs12 -export \
-     -in /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
-     -inkey /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.key \
+     -in wso2-posapi.crt \
+     -inkey wso2-posapi.key \
      -name wso2carbon \
-     -out /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
+     -out wso2carbon.p12 \
      -passout pass:wso2carbon
-
+   
    keytool -importkeystore \
-     -srckeystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
+     -srckeystore wso2carbon.p12 \
      -srcstoretype PKCS12 -srcstorepass wso2carbon \
-     -destkeystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
-     -deststoretype JKS -deststorepass wso2carbon
-
-   keytool -import -trustcacerts -alias wso2carbon-prd \
-     -file /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
-     -keystore /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks \
+     -destkeystore wso2carbon.jks \
+     -deststoretype JKS -deststorepass wso2carbon -destkeypass wso2carbon
+   
+   keytool -delete -alias wso2carbon-posapi -keystore client-truststore.jks -storepass wso2carbon 2>/dev/null || true
+   keytool -import -trustcacerts -alias wso2carbon-posapi \
+     -file wso2-posapi.crt \
+     -keystore client-truststore.jks \
      -storepass wso2carbon -noprompt
+   
+   chown wso2:wso2 wso2-posapi.crt wso2-posapi.key wso2carbon.jks wso2carbon.p12 client-truststore.jks
 
-   chown wso2:wso2 \
-     /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
-     /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.key \
-     /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
-     /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
-     /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
+**verificar**
+
+.. code-block:: bash
+
+   keytool -list -v -keystore wso2carbon.jks -alias wso2carbon -storepass wso2carbon
 
 5.2 Replicación hacia el Nodo 2 (``10.134.2.58``)
 --------------------------------------------------
