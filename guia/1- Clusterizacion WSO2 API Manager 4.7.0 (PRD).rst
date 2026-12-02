@@ -412,6 +412,21 @@ Verification:
      /punto/de/montaje/nfs/
    sudo chown -R wso2:wso2 /opt/wso2am-4.7.0/repository/deployment/server
 
+   touch  /opt/wso2am-4.7.0/repository/deployment/server/mio.borrar
+   ls -l /opt/wso2am-4.7.0/repository/deployment/server/
+   total 20
+   drwxr-xr-x 2 wso2 wso2   26 Apr 23  2026 axis2modules
+   drwxr-xr-x 2 wso2 wso2   62 Apr 23  2026 axis2services
+   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 eventpublishers
+   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 eventreceivers
+   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 eventstreams
+   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 executionplans
+   -rw-r----- 1 root root    0 Dec  2 10:09 mio.borrar
+   drwxr-xr-x 3 wso2 wso2   21 Apr 23  2026 synapse-configs
+   drwxr-xr-x 7 wso2 wso2 4096 Apr 23  2026 webapps
+
+
+
 ================================================================================
 7. Configuración Completa de deployment.toml
 ================================================================================
