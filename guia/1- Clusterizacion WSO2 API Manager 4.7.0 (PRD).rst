@@ -272,7 +272,7 @@ Exportar a PKCS12 e importar a wso2carbon.jks:Formato PKCS12 y JKS.Genera wso2ca
 
 .. code-block:: bash
 
-cd /opt/wso2am-4.7.0/repository/resources/security/
+   cd /opt/wso2am-4.7.0/repository/resources/security/
 
    openssl pkcs12 -export \
      -in /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
@@ -303,7 +303,7 @@ cd /opt/wso2am-4.7.0/repository/resources/security/
      /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
      /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
 
-   chown wso2:wso2 wso2carbon.jks wso2carbon.p12 client-truststore.jks
+      chown wso2:wso2 wso2carbon.jks wso2carbon.p12 client-truststore.jks
 
 5.2 Replicación hacia el Nodo 2
 --------------------------------
