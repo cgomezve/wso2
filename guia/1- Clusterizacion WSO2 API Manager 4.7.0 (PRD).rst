@@ -1,18 +1,19 @@
 Manual de Implementación: Clúster Activo-Activo WSO2 API Manager 4.7.0
-Rocky Linux 9 + JDK 21 + MariaDB (Granja 10.132.0.56) + Balanceador F5
+Rocky Linux 9 + JDK 21 + MariaDB (10.134.0.82) + Balanceador F5
 ================================================================================
 
 :Versión del producto: WSO2 API Manager 4.7.0 (All-in-One)
-:Entorno: Producción (PRD)
+:Entorno: Calidad / QA (POSAPI)
 :Sistema Operativo: Rocky Linux 9.x (compatible con RHEL 9.6 probado oficialmente)
-:Java Runtime: Temurin OpenJDK 21 (probado oficialmente para 4.7.0)
-:Base de Datos: MariaDB en granja ``10.132.0.56`` (esquemas ``WSO2AM_DB`` y ``WSO2SHARED_DB``)
+:Java Runtime: Temurin OpenJDK 21 (``/opt/java`` / ``/usr/lib/jvm/temurin-21-jdk``)
+:Base de Datos: MariaDB en ``10.134.0.82`` (puertos ``3334`` y ``3335``, esquemas ``wso2am_db_posapi`` y ``wso2shared_db_posapi``)
+:Driver JDBC Validado: ``mysql-connector-java-5.1.48.jar`` (``com.mysql.jdbc.Driver``)
 :Balanceador: F5 (gestionado por equipo de redes; configuración F5 fuera de alcance)
 :Nodos:
-   - ``lrkprdappdckposapi01`` (``10.133.4.187``)
-   - ``lrkprdappdckposapi02`` (``10.133.4.188``)
-:Sincronización de artefactos: Sistema de archivos compartido NFS
-:Estado: Guía de referencia basada en documentación oficial WSO2
+   - ``lrkqaappdckposapi01`` (``10.134.2.57``) — **Certificado y operativo**
+   - ``lrkqaappdckposapi02`` (``10.134.2.58``) — **Pendiente de adecuación e inicio**
+:Sincronización de artefactos: Sistema de archivos compartido NFS (``10.134.2.57:/srv/nfs/wso2_deployment_server``)
+:Estado: Guía de implementación ajustada y validada en Nodo 1 (QA)
 
 .. contents:: Tabla de Contenidos
    :depth: 3
@@ -21,23 +22,23 @@ Rocky Linux 9 + JDK 21 + MariaDB (Granja 10.132.0.56) + Balanceador F5
 .. warning::
 
    **Aviso de certificación**: Este manual se basa en la documentación oficial de
-   WSO2 API Manager 4.7.0 y en las prácticas recomendadas de despliegue
-   activo-activo. No constituye una "certificación" formal emitida por WSO2.
-   Para obtener una validación certificada, se recomienda contactar al soporte
-   oficial de WSO2 o a un socio certificado y someter la configuración a revisión.
+   WSO2 API Manager 4.7.0 y en las pruebas realizadas sobre el entorno QA. No
+   constituye una "certificación" formal emitida por WSO2.
 
-   **Nota sobre MariaDB**: La matriz oficial de compatibilidad de WSO2 APIM 4.7.0
-   no lista MariaDB explícitamente entre las bases de datos probadas [citation:21]. MariaDB es
-   altamente compatible con MySQL y funciona con el driver MariaDB Connector/J,
-   pero **queda fuera del alcance de las pruebas oficiales**. Se recomienda
-   validar exhaustivamente en un entorno de pruebas antes de producción.
+   **Hallazgo crítico sobre MariaDB y Driver JDBC en WSO2 APIM 4.7.0**:
+   Al utilizar ``mariadb-java-client-3.x.x.jar`` con ``org.mariadb.jdbc.Driver`` y
+   ``jdbc:mariadb://...``, WSO2 APIM 4.7.0 falla al arrancar con el error
+   ``Could not find DB type to load constants`` / ``Error occurred while initializing SQL Constants Manager``.
+   **Solución validada**: Utilizar el conector MySQL ``mysql-connector-java-5.1.48.jar``
+   con ``driver = "com.mysql.jdbc.Driver"`` y URLs ``jdbc:mysql://...`` incluyendo
+   ``useServerPrepStmts=false`` (escapado como ``&amp;`` en ``deployment.toml``).
 
 ================================================================================
 0. Topología y Preparación Previa
 ================================================================================
 
-0.1 Topología Objetivo
-----------------------
+0.1 Topología Objetivo (Entorno QA)
+------------------------------------
 
 .. list-table:: Nodos y Componentes
    :header-rows: 1
@@ -46,15 +47,18 @@ Rocky Linux 9 + JDK 21 + MariaDB (Granja 10.132.0.56) + Balanceador F5
    * - Rol
      - Hostname
      - IP / Identificador
-   * - Nodo APIM 1
-     - ``lrkprdappdckposapi01``
-     - ``10.133.4.187``
-   * - Nodo APIM 2
-     - ``lrkprdappdckposapi02``
-     - ``10.133.4.188``
-   * - Granja MariaDB
-     - ``mariadb-prd-cluster``
-     - ``10.132.0.56``
+   * - Nodo APIM 1 (Servidor NFS)
+     - ``lrkqaappdckposapi01``
+     - ``10.134.2.57``
+   * - Nodo APIM 2 (Cliente NFS)
+     - ``lrkqaappdckposapi02``
+     - ``10.134.2.58``
+   * - Base de Datos APIM
+     - ``mariadb-qa-apim``
+     - ``10.134.0.82:3334`` (``wso2am_db_posapi``)
+   * - Base de Datos Shared
+     - ``mariadb-qa-shared``
+     - ``10.134.0.82:3335`` (``wso2shared_db_posapi``)
    * - VIP F5
      - ``api.tu-dominio.com``
      - Gestionada por equipo de redes
@@ -62,37 +66,40 @@ Rocky Linux 9 + JDK 21 + MariaDB (Granja 10.132.0.56) + Balanceador F5
 0.2 Elementos a Preparar de Antemano
 -------------------------------------
 
-- Archivo de certificado SSL del dominio (``.crt``) y clave privada (``.key``).
-- Al menos un recurso **NFS compartido** para montar en
-  ``repository/deployment/server`` de ambos nodos.
-- Usuario de base de datos con permisos para crear bases de datos y tablas, o
-  DBA que proporcione las bases ya creadas.
+- Archivo de certificado SSL del dominio (``wso2-posapi.crt``) y clave privada
+  (``wso2-posapi.key``).
+- Recurso **NFS compartido** exportado desde el Nodo 1
+  (``10.134.2.57:/srv/nfs/wso2_deployment_server``) y montado en
+  ``/opt/wso2am-4.7.0/repository/deployment/server`` de ambos nodos.
+- Esquemas ``wso2am_db_posapi`` (puerto ``3334``) y ``wso2shared_db_posapi``
+  (puerto ``3335``) creados en ``10.134.0.82`` con usuario ``wso2_prd_user`` y
+  permisos desde ``10.134.2.57`` y ``10.134.2.58``.
+- Archivo ``mysql-connector-java-5.1.48.jar`` disponible para colocar en
+  ``/opt/wso2am-4.7.0/repository/components/lib/`` de ambos nodos.
 - Acceso root/sudo a ambos nodos Rocky Linux 9.
-- Conectividad de red verificada entre ambos nodos y hacia ``10.132.0.56:3306``.
+- Conectividad de red verificada entre ``10.134.2.57`` y ``10.134.2.58``, y
+  hacia ``10.134.0.82:3334`` y ``10.134.0.82:3335``.
 
-**Consultas obligatorias al equipo de DBA (MariaDB 10.132.0.56)**:
+**Puntos confirmados con el equipo de DBA (MariaDB 10.134.0.82)**:
 
-.. list-table:: Puntos a Confirmar con el Equipo de Base de Datos
+.. list-table:: Parámetros de Base de Datos Validados
    :header-rows: 1
    :widths: 30 70
 
    * - Tema
-     - Acción requerida
+     - Configuración Aplicada
    * - Política SSL
-     - Confirmar si la cadena JDBC debe usar ``useSSL=true`` (con
-       ``trustServerCertificate=true`` o certificado importado al truststore)
-       o ``useSSL=false``. **No asumir ``useSSL=false`` sin validación**.
+     - Se utiliza ``useSSL=false&amp;allowPublicKeyRetrieval=true&amp;useServerPrepStmts=false``
+       en las cadenas JDBC.
    * - Codificación de caracteres
-     - Confirmar si los esquemas ``WSO2AM_DB`` y ``WSO2SHARED_DB`` usan
-       ``latin1_bin`` (recomendado para WSO2) o ``utf8mb4``. La codificación
-       debe ser **consistente** entre ambas bases de datos y el parámetro
-       ``characterEncoding`` en la URL JDBC si aplica.
-   * - Versión exacta de MariaDB
-     - Registrar la versión del servidor (``SELECT VERSION();``) para
-       referencia y troubleshooting.
-   * - Driver JDBC recomendado
-     - Confirmar la versión de MariaDB Connector/J que el equipo de DBA
-       considera estable para producción.
+     - Esquemas ``wso2am_db_posapi`` y ``wso2shared_db_posapi`` creados con
+       ``CHARACTER SET latin1 COLLATE latin1_bin``.
+   * - Puertos de instancia
+     - ``3334`` para ``wso2am_db_posapi`` y ``3335`` para ``wso2shared_db_posapi``
+       en el host ``10.134.0.82``.
+   * - Driver JDBC validado
+     - ``mysql-connector-java-5.1.48.jar`` con clase ``com.mysql.jdbc.Driver``
+       (reemplaza a ``mariadb-java-client-3.5.1.jar``).
 
 ================================================================================
 1. Ajustes del Sistema Operativo (EJECUTAR ANTES DEL SERVICIO)
@@ -106,7 +113,7 @@ Rocky Linux 9 + JDK 21 + MariaDB (Granja 10.132.0.56) + Balanceador F5
    Java. Si se configuran después, el proceso heredará los valores
    predeterminados del sistema y las restricciones no aplicarán.
 
-**Realizar en ambos nodos:**
+**Realizar en ambos nodos (``10.134.2.57`` y ``10.134.2.58``):**
 
 1.1 Límites de Descriptores de Archivos
 ----------------------------------------
@@ -120,8 +127,11 @@ Rocky Linux 9 + JDK 21 + MariaDB (Granja 10.132.0.56) + Balanceador F5
    wso2 hard nproc 32768
    EOF
 
-Verificar que el usuario ``wso2`` puede aplicar los límites (requiere sesión
-nueva o ``su - wso2 -s /bin/bash -c "ulimit -n"``).
+Verificar que el usuario ``wso2`` puede aplicar los límites:
+
+.. code-block:: bash
+
+   su - wso2 -s /bin/bash -c "ulimit -n"
 
 1.2 Parámetros del Kernel
 --------------------------
@@ -149,17 +159,15 @@ Verificar:
    chronyc tracking
    # Verificar que el offset sea bajo (< 10 ms idealmente)
 
-
-1.4 configurar DNS locales
----------------------------
+1.4 Configurar DNS Locales (``/etc/hosts``)
+-------------------------------------------
 
 .. code-block:: bash
 
-   cat << 'EOF' >> /etc/hosts
+   cat << 'EOF' | sudo tee -a /etc/hosts
    10.134.2.57 lrkqaappdckposapi01
    10.134.2.58 lrkqaappdckposapi02
    EOF
-
 
 ================================================================================
 2. Descarga e Instalación de JDK 21
@@ -167,23 +175,24 @@ Verificar:
 
 **Realizar en ambos nodos.**
 
-Según la matriz de compatibilidad oficial, WSO2 APIM 4.7.0 fue probado con
-**Temurin OpenJDK 21**.
+WSO2 APIM 4.7.0 requiere **OpenJDK 21** (instalado en ``/opt/java`` o vía
+paquete ``temurin-21-jdk``).
 
 .. code-block:: bash
 
-   # Rocky Linux 9: instalar Temurin 21
-   sudo dnf install -y temurin-21-jdk
-   # Verificar versión
-   java -version
-   # La salida debe mostrar 21.x
+   # Verificar versión activa de Java
+   /opt/java/bin/java -version
+   # O si se instala vía repositorio:
+   # sudo dnf install -y temurin-21-jdk
 
 Configurar ``JAVA_HOME`` creando ``/etc/profile.d/java.sh``:
 
 .. code-block:: bash
 
-   export JAVA_HOME=/usr/lib/jvm/temurin-21-jdk
+   sudo tee /etc/profile.d/java.sh > /dev/null << 'EOF'
+   export JAVA_HOME=/opt/java
    export PATH=$JAVA_HOME/bin:$PATH
+   EOF
 
 Verificar:
 
@@ -191,6 +200,7 @@ Verificar:
 
    source /etc/profile.d/java.sh
    echo $JAVA_HOME
+   java -version
 
 ================================================================================
 3. Descarga e Instalación de WSO2 API Manager 4.7.0
@@ -198,17 +208,14 @@ Verificar:
 
 **Realizar en ambos nodos.**
 
-Descargar ``wso2am-4.7.0.zip`` desde la página oficial de productos de WSO2.
-
 .. code-block:: bash
 
-   # Crear usuario del sistema
+   # Crear usuario y grupo del sistema
    sudo groupadd -r wso2
-   sudo useradd -r -g wso2 -d /opt/wso2 -s /sbin/nologin wso2
+   sudo useradd -r -g wso2 -d /opt/wso2am-4.7.0 -s /sbin/nologin wso2
 
-   # Descomprimir
-   sudo mkdir -p /opt/wso2
-   sudo unzip wso2am-4.7.0.zip -d /opt/wso2/
+   # Descomprimir en /opt/
+   sudo unzip wso2am-4.7.0.zip -d /opt/
    sudo chown -R wso2:wso2 /opt/wso2am-4.7.0
 
 .. note::
@@ -223,68 +230,86 @@ Descargar ``wso2am-4.7.0.zip`` desde la página oficial de productos de WSO2.
 4.1 Creación de Esquemas y Usuario
 -----------------------------------
 
-**Ejecutar en el servidor de base de datos** ``10.132.0.56`` (o solicitar al DBA).
-Ajustar la codificación según lo confirmado con el equipo de DBA (ver sección 0.2).
+**Ejecutar en el servidor de base de datos** ``10.134.0.82`` (instancias
+``3334`` y ``3335``) o confirmar con el DBA:
 
 .. code-block:: sql
 
-   -- Verificar codificación con DBA antes de ejecutar
-   CREATE DATABASE WSO2AM_DB CHARACTER SET latin1 COLLATE latin1_bin;
-   CREATE DATABASE WSO2SHARED_DB CHARACTER SET latin1 COLLATE latin1_bin;
+   -- En instancia puerto 3334 (10.134.0.82:3334)
+   CREATE DATABASE wso2am_db_posapi CHARACTER SET latin1 COLLATE latin1_bin;
+   CREATE USER 'wso2_prd_user'@'10.134.2.57' IDENTIFIED BY 'credicard2026';
+   CREATE USER 'wso2_prd_user'@'10.134.2.58' IDENTIFIED BY 'credicard2026';
+   GRANT ALL PRIVILEGES ON wso2am_db_posapi.* TO 'wso2_prd_user'@'10.134.2.57';
+   GRANT ALL PRIVILEGES ON wso2am_db_posapi.* TO 'wso2_prd_user'@'10.134.2.58';
+   FLUSH PRIVILEGES;
 
-   CREATE USER 'wso2_prd_user'@'10.133.4.187' IDENTIFIED BY 'TU_PASSWORD_SEGURO_BD';
-   CREATE USER 'wso2_prd_user'@'10.133.4.188' IDENTIFIED BY 'TU_PASSWORD_SEGURO_BD';
-
-   GRANT ALL PRIVILEGES ON WSO2AM_DB.* TO 'wso2_prd_user'@'10.133.4.187';
-   GRANT ALL PRIVILEGES ON WSO2SHARED_DB.* TO 'wso2_prd_user'@'10.133.4.187';
-   GRANT ALL PRIVILEGES ON WSO2AM_DB.* TO 'wso2_prd_user'@'10.133.4.188';
-   GRANT ALL PRIVILEGES ON WSO2SHARED_DB.* TO 'wso2_prd_user'@'10.133.4.188';
-
+   -- En instancia puerto 3335 (10.134.0.82:3335)
+   CREATE DATABASE wso2shared_db_posapi CHARACTER SET latin1 COLLATE latin1_bin;
+   CREATE USER 'wso2_prd_user'@'10.134.2.57' IDENTIFIED BY 'credicard2026';
+   CREATE USER 'wso2_prd_user'@'10.134.2.58' IDENTIFIED BY 'credicard2026';
+   GRANT ALL PRIVILEGES ON wso2shared_db_posapi.* TO 'wso2_prd_user'@'10.134.2.57';
+   GRANT ALL PRIVILEGES ON wso2shared_db_posapi.* TO 'wso2_prd_user'@'10.134.2.58';
    FLUSH PRIVILEGES;
 
 4.2 Inicialización de Esquemas
 -------------------------------
 
-**Ejecutar en el Nodo 1** usando los scripts SQL incluidos con WSO2:
+**Ejecutar únicamente desde el Nodo 1 (``10.134.2.57``)** (ya ejecutado; **no
+repetir en el Nodo 2** porque la base de datos es compartida):
 
 .. code-block:: bash
 
-   # Base de datos compartida
-   mysql -h 10.132.0.56 -u wso2_prd_user -p WSO2SHARED_DB \
+   # Base de datos compartida (puerto 3335)
+   mysql -h 10.134.0.82 -P 3335 -u wso2_prd_user -p wso2shared_db_posapi \
      < /opt/wso2am-4.7.0/dbscripts/mysql.sql
 
-   # Base de datos APIM
-   mysql -h 10.132.0.56 -u wso2_prd_user -p WSO2AM_DB \
+   # Base de datos APIM (puerto 3334)
+   mysql -h 10.134.0.82 -P 3334 -u wso2_prd_user -p wso2am_db_posapi \
      < /opt/wso2am-4.7.0/dbscripts/apimgt/mysql.sql
 
-4.3 Colocación del Driver JDBC
--------------------------------
+4.3 Colocación del Driver JDBC Validado (MySQL Connector/J 5.1.48)
+-------------------------------------------------------------------
 
-Descargar ``mariadb-java-client-3.x.x.jar`` y colocarlo en **ambos nodos**:
+.. important::
+
+   No dejar ningún archivo ``mariadb-java-client-*.jar`` dentro de
+   ``repository/components/lib/`` ni ``repository/components/dropins/``.
+   Colocar únicamente ``mysql-connector-java-5.1.48.jar`` en **ambos nodos**.
 
 .. code-block:: bash
 
-   cp mariadb-java-client-3.x.x.jar \
+   mkdir -p /opt/wso2am-4.7.0/jdbc_backup
+   mv /opt/wso2am-4.7.0/repository/components/lib/*mariadb*.jar /opt/wso2am-4.7.0/jdbc_backup/ 2>/dev/null || true
+
+   cp mysql-connector-java-5.1.48.jar \
      /opt/wso2am-4.7.0/repository/components/lib/
    chown wso2:wso2 \
-     /opt/wso2am-4.7.0/repository/components/lib/mariadb-java-client-3.x.x.jar
+     /opt/wso2am-4.7.0/repository/components/lib/mysql-connector-java-5.1.48.jar
+   chmod 640 \
+     /opt/wso2am-4.7.0/repository/components/lib/mysql-connector-java-5.1.48.jar
+
+Verificar en ambos nodos:
+
+.. code-block:: bash
+
+   ls -la /opt/wso2am-4.7.0/repository/components/lib/mysql-connector-java-5.1.48.jar
 
 ================================================================================
 5. Configuración de Keystore y Truststore
 ================================================================================
 
 **Punto clave de un clúster activo-activo: ambos nodos deben usar exactamente
-el mismo keystore y truststore** [citation:3][citation:9].
+el mismo keystore y truststore.**
 
-Exportar a PKCS12 e importar a wso2carbon.jks:Formato PKCS12 y JKS.Genera wso2carbon.p12 e impórtalo en wso2carbon.jks (si ya respaldaste wso2carbon.jks.bak antes, no hace falta repetirlo):
-
-
-5.1 Generación en el Nodo 1
-----------------------------
+5.1 Generación en el Nodo 1 (``10.134.2.57``)
+----------------------------------------------
 
 .. code-block:: bash
 
    cd /opt/wso2am-4.7.0/repository/resources/security/
+
+   cp -p wso2carbon.jks wso2carbon.jks.bak
+   cp -p client-truststore.jks client-truststore.jks.bak
 
    openssl pkcs12 -export \
      -in /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
@@ -292,22 +317,18 @@ Exportar a PKCS12 e importar a wso2carbon.jks:Formato PKCS12 y JKS.Genera wso2ca
      -name wso2carbon \
      -out /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
      -passout pass:wso2carbon
-   
+
    keytool -importkeystore \
      -srckeystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
      -srcstoretype PKCS12 -srcstorepass wso2carbon \
      -destkeystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
      -deststoretype JKS -deststorepass wso2carbon
 
-.. code-block:: bash
-   
-   cd /opt/wso2am-4.7.0/repository/resources/security/
-   
    keytool -import -trustcacerts -alias wso2carbon-prd \
      -file /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
      -keystore /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks \
      -storepass wso2carbon -noprompt
-   
+
    chown wso2:wso2 \
      /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.crt \
      /opt/wso2am-4.7.0/repository/resources/security/wso2-posapi.key \
@@ -315,65 +336,62 @@ Exportar a PKCS12 e importar a wso2carbon.jks:Formato PKCS12 y JKS.Genera wso2ca
      /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.p12 \
      /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
 
-      chown wso2:wso2 wso2carbon.jks wso2carbon.p12 client-truststore.jks
-
-
-5.2 Replicación hacia el Nodo 2
---------------------------------
+5.2 Replicación hacia el Nodo 2 (``10.134.2.58``)
+--------------------------------------------------
 
 .. code-block:: bash
 
-   # Ejecutar en el Nodo 1
+   # Ejecutar en el Nodo 1 (10.134.2.57)
    rsync -avz /opt/wso2am-4.7.0/repository/resources/security/ \
-     root@10.133.4.188:/opt/wso2am-4.7.0/repository/resources/security/
+     root@10.134.2.58:/opt/wso2am-4.7.0/repository/resources/security/
 
-   # En el Nodo 2 corregir propietario
-   ssh root@10.133.4.188 \
+   # En el Nodo 2 (10.134.2.58) corregir propietario
+   ssh root@10.134.2.58 \
      "chown -R wso2:wso2 /opt/wso2am-4.7.0/repository/resources/security/"
 
-
-5.3 Verificar en ambos nodos
---------------------------------
-
-.. code-block:: bash
-
-   ls -la /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
-   sha256sum /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
+5.3 Verificar en Ambos Nodos
+-----------------------------
 
 .. code-block:: bash
+
+   ls -la /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
+          /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
+   sha256sum /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
+             /opt/wso2am-4.7.0/repository/resources/security/client-truststore.jks
 
    keytool -list -v \
      -keystore /opt/wso2am-4.7.0/repository/resources/security/wso2carbon.jks \
      -storepass wso2carbon \
      -alias wso2carbon
 
-
 ================================================================================
 6. Montaje del Sistema de Archivos Compartido NFS
 ================================================================================
 
-**Este es el mecanismo principal recomendado oficialmente para la sincronización
-de artefactos en despliegues activo-activo All-in-One** [citation:3][citation:9].
+**Mecanismo recomendado oficialmente para la sincronización de artefactos en
+despliegues activo-activo All-in-One.**
 
-**Realizar en ambos nodos:**
-
-.. code-block:: bash
-
-   sudo dnf install -y nfs-utils
-
-**Realizar en el nodos 1 que vamos a utilizar como server NFS:**
+6.1 Instalar Cliente/Servidor NFS en Ambos Nodos
+-------------------------------------------------
 
 .. code-block:: bash
 
    sudo dnf install -y nfs-utils
-   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server /opt/wso2am-4.7.0/repository/deployment/server.bak
+
+6.2 Configurar Servidor NFS en el Nodo 1 (``10.134.2.57``)
+-----------------------------------------------------------
+
+.. code-block:: bash
+
+   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server \
+               /opt/wso2am-4.7.0/repository/deployment/server.bak
    sudo mkdir -p /srv/nfs/wso2_deployment_server
-   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server.bak/* /srv/nfs/wso2_deployment_server/
+   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server.bak/* \
+               /srv/nfs/wso2_deployment_server/
    sudo chown -R wso2:wso2 /srv/nfs/wso2_deployment_server
    sudo ls -la /srv/nfs/wso2_deployment_server
 
-
-**Configurar /etc/exports y arrancar el servicio NFS**
+Configurar ``/etc/exports`` y arrancar ``nfs-server`` en ``10.134.2.57``:
 
 .. code-block:: bash
 
@@ -383,152 +401,141 @@ de artefactos en despliegues activo-activo All-in-One** [citation:3][citation:9]
 
    sudo exportfs -ra
    sudo systemctl enable --now nfs-server
+   exportfs -v
+   systemctl is-active nfs-server
 
-
-Verification: exportfs -v lista /srv/nfs/wso2_deployment_server exportado a 10.134.2.57 y 10.134.2.58, y systemctl is-active nfs-server devuelve active.
+6.3 Montar el Recurso NFS en Ambos Nodos (``10.134.2.57`` y ``10.134.2.58``)
+-----------------------------------------------------------------------------
 
 .. code-block:: bash
 
-   # Agregar a /etc/fstab (reemplazar <IP_NFS> y <RUTA_EXPORT>)
+   # En el Nodo 2 respaldar antes de montar sobre el directorio existente
+   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server \
+               /opt/wso2am-4.7.0/repository/deployment/server.bak
+
+   # Agregar montaje permanente en /etc/fstab (en ambos nodos)
    grep -q "10.134.2.57:/srv/nfs/wso2_deployment_server" /etc/fstab || \
    echo "10.134.2.57:/srv/nfs/wso2_deployment_server /opt/wso2am-4.7.0/repository/deployment/server nfs4 defaults,_netdev,noatime 0 0" | sudo tee -a /etc/fstab
-
-Verification: 
-
-.. code-block:: bash
-
-   grep "/opt/wso2am-4.7.0/repository/deployment/server" /etc/fstab muestra la línea con 10.134.2.57:/srv/nfs/wso2_deployment_server y nfs4.
-
-.. code-block:: bash
 
    sudo systemctl daemon-reload
    sudo mount -a
 
-**Si el directorio NFS está vacío**, copiar el contenido inicial desde el Nodo 1:
+Verificar montaje y escritura compartida en ambos nodos:
 
 .. code-block:: bash
 
-   sudo cp -rp /opt/wso2am-4.7.0/repository/deployment/server/* \
-     /punto/de/montaje/nfs/
-   sudo chown -R wso2:wso2 /opt/wso2am-4.7.0/repository/deployment/server
-
-   touch  /opt/wso2am-4.7.0/repository/deployment/server/mio.borrar
-   ls -l /opt/wso2am-4.7.0/repository/deployment/server/
-   total 20
-   drwxr-xr-x 2 wso2 wso2   26 Apr 23  2026 axis2modules
-   drwxr-xr-x 2 wso2 wso2   62 Apr 23  2026 axis2services
-   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 eventpublishers
-   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 eventreceivers
-   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 eventstreams
-   drwxr-xr-x 2 wso2 wso2 4096 Apr 23  2026 executionplans
-   -rw-r----- 1 root root    0 Dec  2 10:09 mio.borrar
-   drwxr-xr-x 3 wso2 wso2   21 Apr 23  2026 synapse-configs
-   drwxr-xr-x 7 wso2 wso2 4096 Apr 23  2026 webapps
-
-
+   df -hT /opt/wso2am-4.7.0/repository/deployment/server
+   ls -la /opt/wso2am-4.7.0/repository/deployment/server/
 
 ================================================================================
 7. Configuración Completa de deployment.toml
 ================================================================================
 
-**En ambos nodos** realizar respaldo
+**En ambos nodos** realizar respaldo previo:
 
 .. code-block:: bash
 
    cp /opt/wso2am-4.7.0/repository/conf/deployment.toml \
-      /opt/wso2am-4.7.0/repository/conf/deployment.toml.bak
+      /opt/wso2am-4.7.0/repository/conf/deployment.toml.bak_$(date +%F_%H%M)
 
-1.Generar y mostrar la clave hexadecimal de 64 caracteres:En lrkqaappdckposapi01.Ejecuta openssl rand -hex 32 para obtener una cadena aleatoria de 64 caracteres hexadecimales:
+7.1 Obtener Clave ``[encryption]`` desde el Nodo 1
+---------------------------------------------------
+
+.. important::
+
+   La clave ``[encryption].key`` (64 caracteres hexadecimales) y la contraseña
+   de ``[super_admin]`` en ``10.134.2.58`` deben ser **exactamente las mismas**
+   que ya están configuradas en ``10.134.2.57``.
+
+Para copiar la clave ya generada en ``10.134.2.57``:
 
 .. code-block:: bash
 
-   WKS_KEY=$(openssl rand -hex 32)
-   echo "$WKS_KEY"
+   # Ejecutar en 10.134.2.57 para obtener el valor exacto
+   grep -A 2 '^\[encryption\]' /opt/wso2am-4.7.0/repository/conf/deployment.toml
 
+7.2 Plantilla Completa de ``deployment.toml`` (Ajustada para QA)
+-----------------------------------------------------------------
 
-**Editar en ambos nodos** el archivo
-``/opt/wso2am-4.7.0/repository/conf/deployment.toml``.
+.. note::
 
-Ajustar ``node_ip`` según el nodo (``10.133.4.187`` en Nodo 1,
-``10.133.4.188`` en Nodo 2)
-
-asegurar que la clave en ``[encryption]`` sea **idéntica en ambos servidores** [citation:9].
-tambien en [super_admin] el password = "TU_PASSWORD_ADMIN_PRD" debe ser **identica en ambos servidores**
-
-
-2.Escribir deployment.toml completo para el Nodo 1:En lrkqaappdckposapi01.Reemplaza CLAVE_HEX_64_CARACTERES_AQUI (y api.tu-dominio.com / contraseña de admin si aplica) y guarda el archivo completo:
+   En ``10.134.2.57`` usar ``node_ip = "10.134.2.57"``.
+   En ``10.134.2.58`` usar ``node_ip = "10.134.2.58"``.
+   El resto de parámetros (``[encryption]``, ``[super_admin]``, ``[database.*]``,
+   ``[keystore.tls]``, ``[truststore]`` y ``[[apim.throttling.url_group]]``)
+   deben ser idénticos en ambos nodos.
 
 .. code-block:: toml
 
    [server]
    hostname = "api.tu-dominio.com"
-   node_ip = "10.133.4.187"
+   node_ip = "10.134.2.58"
    base_path = "${carbon.protocol}://${carbon.host}:${carbon.management.port}"
    server_role = "default"
-   
+
    [transport.https.properties]
    proxyPort = 443
-   
+
    [super_admin]
    username = "admin"
-   password = "TU_PASSWORD_ADMIN_PRD"
+   password = "TU_PASSWORD_ADMIN_QA"
    create_admin_account = true
-   
+
    [encryption]
-   key = "CLAVE_HEX_64_CARACTERES_AQUI"
-   
+   key = "MISMA_CLAVE_HEX_64_CARACTERES_DEL_NODO_1"
+
    [user_store]
    type = "database_unique_id"
-   
+
    [database.apim_db]
-   type = "mariadb"
-   url = "jdbc:mariadb://10.134.0.82:3334/wso2am_db_posapi?useSSL=false&allowPublicKeyRetrieval=true"
+   type = "mysql"
+   url = "jdbc:mysql://10.134.0.82:3334/wso2am_db_posapi?useSSL=false&amp;allowPublicKeyRetrieval=true&amp;useServerPrepStmts=false"
    username = "wso2_prd_user"
    password = "**credicard2026**"
-   driver = "org.mariadb.jdbc.Driver"
-   
+   driver = "com.mysql.jdbc.Driver"
+
    [database.apim_db.pool_options]
    maxActive = 80
    maxWait = 60000
    testOnBorrow = true
    validationQuery = "SELECT 1"
-   
+
    [database.shared_db]
-   type = "mariadb"
-   url = "jdbc:mariadb://10.134.0.82:3335/wso2shared_db_posapi?useSSL=false&allowPublicKeyRetrieval=true"
+   type = "mysql"
+   url = "jdbc:mysql://10.134.0.82:3335/wso2shared_db_posapi?useSSL=false&amp;allowPublicKeyRetrieval=true&amp;useServerPrepStmts=false"
    username = "wso2_prd_user"
    password = "**credicard2026**"
-   driver = "org.mariadb.jdbc.Driver"
-   
+   driver = "com.mysql.jdbc.Driver"
+
    [database.shared_db.pool_options]
    maxActive = 80
    maxWait = 60000
    testOnBorrow = true
    validationQuery = "SELECT 1"
-   
+
    [database.local]
    url = "jdbc:h2:./repository/database/WSO2CARBON_DB;DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1"
-   
+
    [keystore.tls]
    file_name = "wso2carbon.jks"
    type = "JKS"
    password = "wso2carbon"
    alias = "wso2carbon"
    key_password = "wso2carbon"
-   
+
    [truststore]
    file_name = "client-truststore.jks"
    type = "JKS"
    password = "wso2carbon"
-   
+
    [apim]
    gateway_type = "Regular,APK,AWS,Azure,Kong,Envoy,APIPlatform"
-   
+
    [[apim.gateway.environment]]
    name = "Production and Sandbox"
    type = "hybrid"
    display_in_api_console = true
-   description = "Gateway Cluster Produccion 4.7.0"
+   description = "Gateway Cluster QA 4.7.0"
    show_as_token_endpoint_url = true
    service_url = "https://localhost:${mgt.transport.https.port}/services/"
    username = "${admin.username}"
@@ -537,87 +544,77 @@ tambien en [super_admin] el password = "TU_PASSWORD_ADMIN_PRD" debe ser **identi
    wss_endpoint = "wss://api.tu-dominio.com:8099"
    http_endpoint = "http://api.tu-dominio.com:80"
    https_endpoint = "https://api.tu-dominio.com:443"
-   
+
    [apim.sync_runtime_artifacts.gateway]
    gateway_labels = ["Default"]
-   
+
    [[oauth.extensions.token_types]]
    name = "JWT"
    issuer = "org.wso2.is.key.manager.tokenpersistence.issuer.ExtendedJWTTokenIssuer"
-   
+
    [apim.analytics]
    enable = false
    type = "moesif"
-   
+
    [apim.ai]
    enable = true
    key = ""
-   
+
    [apim.key_manager]
    enable_lightweight_apikey_generation = true
-   
+
    [apim.cors]
    allow_origins = "*"
    allow_methods = ["GET","PUT","POST","DELETE","PATCH","OPTIONS"]
    allow_headers = ["authorization","Access-Control-Allow-Origin","Content-Type","SOAPAction","apikey","Internal-Key"]
    allow_credentials = false
-   
+
    [apim.throttling]
    enable_unlimited_tier = true
    enable_header_based_throttling = false
    enable_jwt_claim_based_throttling = false
    enable_query_param_based_throttling = false
-   
+
    [[apim.throttling.url_group]]
-   traffic_manager_urls = ["tcp://10.133.4.187:9611", "tcp://10.133.4.188:9611"]
-   traffic_manager_auth_urls = ["ssl://10.133.4.187:9711", "ssl://10.133.4.188:9711"]
+   traffic_manager_urls = ["tcp://10.134.2.57:9611", "tcp://10.134.2.58:9611"]
+   traffic_manager_auth_urls = ["ssl://10.134.2.57:9711", "ssl://10.134.2.58:9711"]
    type = "loadbalance"
-   
+
    [[event_handler]]
    name = "userPostSelfRegistration"
    subscriptions = ["POST_ADD_USER"]
-   
+
    [service_provider]
    sp_name_regex = "^[\\sa-zA-Z0-9._-]*$"
-   
+
    [[event_listener]]
    id = "token_revocation"
    type = "org.wso2.carbon.identity.core.handler.AbstractIdentityHandler"
    name = "org.wso2.is.notification.ApimOauthEventInterceptor"
    order = 1
-   
+
    [event_listener.properties]
    notification_endpoint = "https://localhost:${mgt.transport.https.port}/internal/data/v1/notify"
    username = "${admin.username}"
    password = "${admin.password}"
    'header.X-WSO2-KEY-MANAGER' = "default"
-   
+
    [oauth.grant_type.token_exchange]
    enable = true
    allow_refresh_tokens = true
    iat_validity_period = "1h"
 
-.. note::
+7.3 Verificación de Parámetros Clave en ``deployment.toml``
+------------------------------------------------------------
 
-   **Sobre clustering Hazelcast**: La documentación oficial de despliegue
-   activo-activo All-in-One de WSO2 se basa principalmente en **base de datos
-   compartida + sistema de archivos compartido (NFS)**. El clúster de Hazelcast
-   (``[clustering]``) **no es un requisito obligatorio** para este escenario.
-   La configuración de ``[apim.throttling]`` con ``url_group`` sí es necesaria
-   para que el Gateway consulte al Traffic Manager local de cada nodo [citation:14][citation:22].
+.. code-block:: bash
 
-2.Mejoramos el deployment.toml:
+   chown wso2:wso2 /opt/wso2am-4.7.0/repository/conf/deployment.toml
+   grep -nE "node_ip|type\s*=|driver\s*=|jdbc:|10\.134\.2\.(57|58)" \
+     /opt/wso2am-4.7.0/repository/conf/deployment.toml
 
-.. code-block:: toml
-
-   sed -i '/^url = "jdbc:mariadb:/s/&/&amp;/g' /opt/wso2am-4.7.0/repository/conf/deployment.toml
-
-3.Verificamos
-
-.. code-block:: toml
-
-   grep -n '^url = "jdbc:mariadb:' /opt/wso2am-4.7.0/repository/conf/deployment.toml
-
+Confirmar que las URLs JDBC contengan ``&amp;`` (no ``&`` sin escapar) y
+``useServerPrepStmts=false``.
 
 ================================================================================
 8. Configuración del Servicio systemd (ÚLTIMO PASO ANTES DE ARRANCAR)
@@ -626,9 +623,7 @@ tambien en [super_admin] el password = "TU_PASSWORD_ADMIN_PRD" debe ser **identi
 .. important::
 
    **Crear el servicio systemd solamente después de haber completado las
-   secciones 1 (límites del SO), 6 (NFS) y 7 (deployment.toml).** De esta
-   manera los límites de ``nofile`` y ``nproc`` estarán vigentes cuando
-   systemd lance el proceso Java.
+   secciones 1 (límites del SO), 6 (NFS) y 7 (deployment.toml).**
 
 **Realizar en ambos nodos:**
 
@@ -644,7 +639,7 @@ tambien en [super_admin] el password = "TU_PASSWORD_ADMIN_PRD" debe ser **identi
    Type=forking
    User=wso2
    Group=wso2
-   Environment="JAVA_HOME=/usr/lib/jvm/temurin-21-jdk"
+   Environment="JAVA_HOME=/opt/java"
    Environment="JVM_MEM_OPTS=-Xms4g -Xmx4g"
    ExecStart=/opt/wso2am-4.7.0/bin/api-manager.sh start
    ExecStop=/opt/wso2am-4.7.0/bin/api-manager.sh stop
@@ -660,20 +655,15 @@ tambien en [super_admin] el password = "TU_PASSWORD_ADMIN_PRD" debe ser **identi
    sudo systemctl daemon-reload
    sudo systemctl enable wso2apim
 
-**Dimensionamiento JVM**: ``-Xms4g -Xmx4g`` es un punto de partida razonable
-para un nodo All-in-One con carga moderada. Ajustar según la memoria RAM
-disponible y el perfil de carga real. Mantener ``Xms=Xmx`` para evitar pausas
-por redimensionamiento del heap.
-
 ================================================================================
 9. Firewall (Reglas Simétricas)
 ================================================================================
 
 **Las reglas deben ser simétricas**: cada nodo debe permitir el tráfico
-proveniente del otro nodo y de la subred del F5.
+proveniente del otro nodo (incluyendo NFS en el Nodo 1) y de la subred del F5.
 
-9.1 Puertos requeridos entre nodos (10.133.4.187 ↔ 10.133.4.188)
------------------------------------------------------------------
+9.1 Puertos Requeridos entre Nodos (``10.134.2.57`` ↔ ``10.134.2.58``)
+-----------------------------------------------------------------------
 
 .. list-table:: Puertos de Comunicación Interna del Clúster
    :header-rows: 1
@@ -694,11 +684,14 @@ proveniente del otro nodo y de la subred del F5.
    * - 5672
      - TCP
      - Broker / mensajería interna
+   * - 2049
+     - TCP
+     - NFSv4 (hacia servidor NFS ``10.134.2.57``)
 
-9.2 Puertos desde la subred del F5
------------------------------------
+9.2 Puertos desde la Subred del F5 y Estaciones de Administración
+------------------------------------------------------------------
 
-.. list-table:: Puertos de Acceso desde F5
+.. list-table:: Puertos de Acceso Externo / F5
    :header-rows: 1
    :widths: 20 30 50
 
@@ -707,20 +700,24 @@ proveniente del otro nodo y de la subred del F5.
      - Propósito
    * - 9443
      - TCP
-     - Portales (Publisher, DevPortal, Admin)
+     - Portales (Carbon, Publisher, DevPortal, Admin)
    * - 8243
      - TCP
      - Gateway HTTPS (Pass-through)
+   * - 8280
+     - TCP
+     - Gateway HTTP (si aplica en QA)
 
-9.3 Ejemplo de aplicación (Nodo 1)
-------------------------------------
+9.3 Aplicación en Nodo 1 (``10.134.2.57``)
+-------------------------------------------
 
 .. code-block:: bash
 
-   # Permitir tráfico desde el Nodo 2
-   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.133.4.188" port port="4000" protocol="tcp" accept'
-   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.133.4.188" port port="9611-9711" protocol="tcp" accept'
-   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.133.4.188" port port="5672" protocol="tcp" accept'
+   # Permitir tráfico desde el Nodo 2 (10.134.2.58)
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.134.2.58" port port="4000" protocol="tcp" accept'
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.134.2.58" port port="9611-9711" protocol="tcp" accept'
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.134.2.58" port port="5672" protocol="tcp" accept'
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.134.2.58" port port="2049" protocol="tcp" accept'
 
    # Permitir tráfico desde subred del F5
    sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="<SUBRED_F5>" port port="9443" protocol="tcp" accept'
@@ -728,35 +725,93 @@ proveniente del otro nodo y de la subred del F5.
 
    sudo firewall-cmd --reload
 
-**Repetir en el Nodo 2 invirtiendo la IP de origen** (``10.133.4.187`` en
-lugar de ``10.133.4.188`` para las reglas entre nodos).
+9.4 Aplicación en Nodo 2 (``10.134.2.58``)
+-------------------------------------------
+
+.. code-block:: bash
+
+   # Permitir tráfico desde el Nodo 1 (10.134.2.57)
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.134.2.57" port port="4000" protocol="tcp" accept'
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.134.2.57" port port="9611-9711" protocol="tcp" accept'
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.134.2.57" port port="5672" protocol="tcp" accept'
+
+   # Permitir tráfico desde subred del F5
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="<SUBRED_F5>" port port="9443" protocol="tcp" accept'
+   sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="<SUBRED_F5>" port port="8243" protocol="tcp" accept'
+
+   sudo firewall-cmd --reload
 
 ================================================================================
-10. Inicio y Verificación
+10. Inicio, Certificación por Nodo y Verificación del Clúster
 ================================================================================
 
-10.1 Inicio Secuencial
------------------------
+10.1 Estado del Nodo 1 (``10.134.2.57`` — Certificado)
+-------------------------------------------------------
 
-**Iniciar primero el Nodo 1:**
+El Nodo 1 ya fue iniciado y certificado con los siguientes resultados:
+
+- ``wso2apim.service`` activo (``active (running)``) ejecutándose bajo usuario ``wso2``.
+- Puertos locales en ``LISTEN``: ``9443``, ``8243``, ``8280``, ``9611``, ``9711``, ``9099``, ``8099``.
+- Respuestas HTTP locales: ``https://localhost:9443/carbon/`` → ``302``,
+  ``https://localhost:9443/api/am/admin/v4/settings`` → ``200``.
+- Sin errores ``Could not find DB type to load constants`` ni excepciones SQL.
+
+10.2 Procedimiento de Inicio y Certificación del Nodo 2 (``10.134.2.58``)
+-------------------------------------------------------------------------
+
+Una vez completadas las fases 1 a 9 en ``10.134.2.58``:
 
 .. code-block:: bash
 
    sudo systemctl start wso2apim
    sudo tail -f /opt/wso2am-4.7.0/repository/logs/wso2carbon.log
 
-Esperar a ver el mensaje ``WSO2 Carbon started in X sec`` y confirmar que no
-hay errores de conexión a la base de datos ni excepciones de enlace de puertos.
-
-**Luego iniciar el Nodo 2:**
+Esperar a ver ``WSO2 Carbon started in X sec`` y ejecutar la certificación:
 
 .. code-block:: bash
 
-   sudo systemctl start wso2apim
-   sudo tail -f /opt/wso2am-4.7.0/repository/logs/wso2carbon.log
+   # 1. Servicio y proceso Java bajo usuario wso2
+   systemctl status wso2apim --no-pager -l
+   ps -ef | grep -i "[w]so2am\|java"
 
-10.2 Matriz de Pruebas de Aceptación
--------------------------------------
+   # 2. Puertos locales en LISTEN
+   ss -tlnp | grep -E "9443|8243|8280|9611|9711|9099|8099"
+
+   # 3. Respuesta HTTP local
+   curl -k -s -o /dev/null -w "carbon=%{http_code}\n" https://localhost:9443/carbon/
+   curl -k -s -o /dev/null -w "admin_api=%{http_code}\n" https://localhost:9443/api/am/admin/v4/settings
+
+   # 4. Conectividad de Throttling mutua entre ambos nodos (puertos 9611 y 9711)
+   timeout 3 bash -c 'cat < /dev/null > /dev/tcp/10.134.2.57/9711' && echo "OK 57:9711" || echo "FALLO 57:9711"
+
+En el Nodo 1 (``10.134.2.57``), confirmar que cesan los reintentos de
+``DataEndpointConnectionWorker`` hacia ``10.134.2.58:9711``:
+
+.. code-block:: bash
+
+   timeout 3 bash -c 'cat < /dev/null > /dev/tcp/10.134.2.58/9711' && echo "OK 58:9711" || echo "FALLO 58:9711"
+   tail -n 30 /opt/wso2am-4.7.0/repository/logs/wso2carbon.log
+
+10.3 Pruebas desde Navegador Web
+---------------------------------
+
+Si la estación de trabajo alcanza directamente el puerto ``9443`` o mediante
+túnel SSH (``ssh -L 9443:10.134.2.57:9443 usuario@10.134.2.57``):
+
+- **Carbon Management Console**: ``https://<IP_O_HOSTNAME>:9443/carbon/``
+- **API Publisher**: ``https://<IP_O_HOSTNAME>:9443/publisher``
+- **Developer Portal**: ``https://<IP_O_HOSTNAME>:9443/devportal``
+- **Admin Portal**: ``https://<IP_O_HOSTNAME>:9443/admin``
+
+.. note::
+
+   Para que el flujo de login OAuth2 (``/oauth2/authorize``) en Publisher,
+   DevPortal y Admin Portal redirija correctamente antes de publicar el VIP F5,
+   agregar temporalmente en el archivo ``hosts`` de la PC cliente el
+   ``hostname`` definido en ``[server]`` apuntando a la IP del nodo bajo prueba.
+
+10.4 Matriz de Pruebas de Aceptación del Clúster
+-------------------------------------------------
 
 .. list-table:: Acta de Validación Técnica
    :header-rows: 1
@@ -783,12 +838,12 @@ hay errores de conexión a la base de datos ni excepciones de enlace de puertos.
      - Ambas instancias atienden peticiones con HTTP ``200``.
    * - **TC-04**
      - Failover ante Caída del Nodo 1
-     - Detener ``wso2apim`` en el Nodo 1 mientras se envían peticiones
+     - Detener ``wso2apim`` en ``10.134.2.57`` mientras se envían peticiones
        continuas al Gateway.
-     - F5 redirige el 100% del tráfico al Nodo 2 sin pérdida.
+     - F5 redirige el 100% del tráfico a ``10.134.2.58`` sin pérdida.
    * - **TC-05**
      - Reincorporación del Nodo 1
-     - Iniciar ``wso2apim`` en el Nodo 1 y verificar ``wso2carbon.log``.
+     - Iniciar ``wso2apim`` en ``10.134.2.57`` y verificar ``wso2carbon.log``.
      - Nodo 1 se reincorpora y F5 vuelve a distribuir tráfico.
 
 ================================================================================
@@ -804,20 +859,20 @@ ejecutar en este orden:**
 
       sudo systemctl stop wso2apim
 
-2. **Restaurar respaldos de configuración y keystores** (generados antes de
-   la ventana, según Fase 0 del manual original):
+2. **Restaurar respaldos de ``deployment.toml``, conectores JDBC y keystores:**
 
    .. code-block:: bash
 
-      # En cada nodo, restaurar desde el tar de respaldo
-      sudo tar -xzvf /root/backups_wso2/backup_wso2apim470_prd_$(hostname)_*.tar.gz \
-        -C /
+      # Restaurar deployment.toml respaldado en cada nodo
+      cp -p /opt/wso2am-4.7.0/repository/conf/deployment.toml.bak_<FECHA> \
+            /opt/wso2am-4.7.0/repository/conf/deployment.toml
+      chown wso2:wso2 /opt/wso2am-4.7.0/repository/conf/deployment.toml
 
 3. **Revertir cambios en la base de datos** (solo si es necesario y
    coordinado con el DBA):
 
    - Si los esquemas fueron creados en esta ventana y no contienen datos:
-     ``DROP DATABASE WSO2AM_DB; DROP DATABASE WSO2SHARED_DB;``
+     ``DROP DATABASE wso2am_db_posapi; DROP DATABASE wso2shared_db_posapi;``
    - Si contienen datos: restaurar desde el respaldo lógico del DBA.
 
 4. **Desmontar NFS** (si se montó en esta ventana):
@@ -828,7 +883,7 @@ ejecutar en este orden:**
       # Eliminar la línea correspondiente de /etc/fstab
 
 5. **Coordinar con el equipo de F5** la deshabilitación o reversión del pool
-   de producción si el servicio no queda operativo.
+   si el servicio no queda operativo.
 
 6. **Reiniciar el servicio anterior validado** (si existe una versión previa)
    y confirmar disponibilidad de portales y Gateway.
@@ -844,36 +899,29 @@ ejecutar en este orden:**
    * - Elemento
      - Estado
      - Observación
-   * - JDK 21 (Temurin)
+   * - JDK 21 (``/opt/java``)
      - Compatible
-     - Probado oficialmente para 4.7.0.
+     - Probado oficialmente para WSO2 APIM 4.7.0.
    * - Rocky Linux 9
      - Compatible
-     - Básicamente compatible con RHEL 9.6 probado oficialmente.
-   * - MariaDB
-     - **Riesgo**
-     - **No está en la lista de pruebas oficiales** [citation:21]. Validar SSL, codificación
-       y driver con el DBA antes de producción.
+     - Compatible con RHEL 9.6 probado oficialmente.
+   * - MariaDB + Driver JDBC
+     - **Mitigado**
+     - ``mariadb-java-client-3.x`` falla con ``Could not find DB type``.
+       Usar ``mysql-connector-java-5.1.48.jar`` con ``com.mysql.jdbc.Driver`` y
+       ``useServerPrepStmts=false``.
    * - NFS compartido
      - Recomendado
-     - Método de sincronización recomendado oficialmente; depende de la
-       disponibilidad del NFS.
+     - Exportado desde ``10.134.2.57:/srv/nfs/wso2_deployment_server``; depende
+       de la disponibilidad del Nodo 1 como servidor NFS en QA.
    * - Clustering Hazelcast
      - Opcional
-     - No habilitado por defecto en esta guía; el estándar activo-activo
-       oficial se basa en BD + NFS compartidos.
+     - No habilitado por defecto; el estándar activo-activo oficial se basa
+       en BD + NFS compartidos y ``[[apim.throttling.url_group]]``.
    * - Configuración de sistema (limits/sysctl)
      - **Obligatorio antes del servicio**
      - Si se omite, el proceso Java no heredará los límites correctos.
    * - Reglas de firewall simétricas
      - **Obligatorio**
-     - Verificar que cada nodo permita el tráfico del otro y de la subred F5.
-
-.. note::
-
-   **Vía para certificación oficial**: Tener una suscripción válida de WSO2 y
-   enviar la configuración del entorno (especialmente la elección de MariaDB,
-   la política SSL de la cadena JDBC, y la arquitectura NFS) al soporte de
-   WSO2 para revisión; o encargar a un socio certificado de WSO2 una auditoría
-   de implementación. Los pasos anteriores pueden servir como base para dicha
-   auditoría.
+     - Verificar puertos ``9611``, ``9711``, ``4000``, ``5672``, ``2049``
+       (NFS) entre nodos y ``9443``/``8243`` desde F5.
